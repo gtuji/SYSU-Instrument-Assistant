@@ -14,7 +14,7 @@ from .platform import Platform, load_config
 from .tray import TrayIcon, ensure_icon_file
 
 APP_NAME = "仪器预约助手"
-APP_VERSION = "v1.0.0"
+APP_VERSION = "v1.0.1"
 APP_AUTHOR = "一夜默雨"
 
 
