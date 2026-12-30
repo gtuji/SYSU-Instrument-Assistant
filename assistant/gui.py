@@ -42,6 +42,26 @@ def trim_memory():
             pass
 
 
+def compute_worker_wait(running, tasks, now, initialized=True):
+    if not initialized:
+        return 0.05
+    if not running:
+        return None
+    pending_dues = [t.due for t in tasks if not t.paused and t.state not in FINAL]
+    if not pending_dues:
+        return None
+    delta = min(pending_dues) - now
+    if delta <= 0:
+        return 0.05
+    if delta <= 5:
+        return max(0.05, delta)
+    if delta <= 60:
+        return min(5.0, max(0.5, delta - 1.0))
+    if delta <= 360:
+        return min(30.0, max(5.0, delta - 60.0))
+    return min(300.0, delta - 60.0)
+
+
 def save_template(spec):
     path = PRIVATE/"booking_template.json"
     tmp = path.with_suffix(".tmp")
@@ -94,15 +114,12 @@ class Worker(threading.Thread):
             last=None
             while True:
                 try:
-                    wait_s = 1.5
-                    if last is None:
-                        wait_s = 0.05
-                    elif self.running:
-                        now_ts = self.clock()
-                        pending_dues = [t.due for t in last[0] if not t.paused and t.state not in FINAL]
-                        if pending_dues:
-                            delta = min(pending_dues) - now_ts
-                            wait_s = 0.05 if delta <= 0 else min(1.5, max(0.15, delta))
+                    wait_s = compute_worker_wait(
+                        self.running,
+                        last[0] if last is not None else (),
+                        self.clock(),
+                        initialized=(last is not None),
+                    )
                     try:
                         op,arg=self.jobs.get(timeout=wait_s)
                     except queue.Empty:

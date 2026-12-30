@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
 from main import example
-from assistant.gui import App, Worker
+from assistant.gui import App, Worker, compute_worker_wait
 from assistant.core import Queue, RemoteOrder, at, expand, fmt
 from assistant.session import NeedsLogin, Session, HOME, MOBILE_LOGIN
 from assistant.tray import TrayIcon, build_ico_bytes, ensure_icon_file
@@ -339,3 +339,33 @@ class DesktopWorker(unittest.TestCase):
             self.assertEqual(len(calls), 3)
             self.assertTrue(calls[2]["headless"])
             s.close()
+
+    def test_compute_worker_wait_adaptive_schedule(self):
+        t = expand(example())[0]
+        t.state = "ready"
+        t.paused = False
+        now = 1_700_000_000
+        # Before first snapshot -> immediate wake
+        self.assertEqual(compute_worker_wait(False, (), now, initialized=False), 0.05)
+        # Stopped or no active pending tasks -> block indefinitely (0 wakeups)
+        self.assertIsNone(compute_worker_wait(False, [t], now, initialized=True))
+        t_done = expand(example())[0]
+        t_done.state = "done"
+        self.assertIsNone(compute_worker_wait(True, [t_done], now, initialized=True))
+        # Far from due (> 6 min) -> 5-minute (300s) sleep
+        t.due = now + 3600
+        self.assertEqual(compute_worker_wait(True, [t], now), 300.0)
+        # Approaching (1..6 min) -> <= 30s sleep without overshooting 60s window
+        t.due = now + 180
+        self.assertEqual(compute_worker_wait(True, [t], now), 30.0)
+        t.due = now + 70
+        self.assertEqual(compute_worker_wait(True, [t], now), 10.0)
+        # Near due (5..60s) -> <= 5s sleep
+        t.due = now + 30
+        self.assertEqual(compute_worker_wait(True, [t], now), 5.0)
+        # Imminent (<= 5s) -> exact delta
+        t.due = now + 3
+        self.assertEqual(compute_worker_wait(True, [t], now), 3)
+        # Already due -> immediate
+        t.due = now - 1
+        self.assertEqual(compute_worker_wait(True, [t], now), 0.05)
