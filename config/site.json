@@ -1,0 +1,37 @@
+{
+  "records_url": "",
+  "account_marker": "",
+  "booking_url": "",
+  "asset": "",
+  "time_grace_seconds": 300,
+  "poll_seconds": 300,
+  "records_ready": ":text-is(\"全部记录\"), table :text-is(\"预约时间\")",
+  "row": "tr.el-table__row, .order-item, .order-card",
+  "empty": ".el-table__empty-text, .el-empty__description",
+  "loading": ".el-loading-mask:visible",
+  "detail_button": "text=订单详情",
+  "detail": ".el-dialog:visible, .order-detail:visible",
+  "verify_booking_form": true,
+  "steps": [
+    ["choose","所属研究课题","{group}"],
+    ["choose","使用用途","{purpose}"],
+    ["choose","选择经费项目","{fund}"],
+    ["pick",".swiperContainer .item span:text-is('{date}')","{date}"],
+    ["slots","30","{a} ~ {b}"],
+    ["choose","实验项目","{project}"],
+    ["fill","input[placeholder^='样品名称'], textarea[placeholder^='样品名称']","{sample}"],
+    ["fill","input[placeholder='样品数量']","{quantity}"]
+  ],
+  "summary": ".booking-summary",
+  "fee": ".total-fee",
+  "confirm": "提交预约",
+  "number_pattern": "预约单号[：: ]*([a-zA-Z0-9_-]+)",
+  "status": {
+    "pending":["待审核","审核中","待导师审核","待管理员审核"],
+    "ready":["预约成功","审核通过","待使用","待开始","待进行"],
+    "active":["实验中","进行中","使用中"],
+    "fee":["待确认费用","待确认消耗品","待结算","待确认耗材","待确认"],
+    "done":["已完成","已结束","订单已完成"],
+    "failed":["已拒绝","已取消","用户取消","自行取消","管理员取消","已撤销","已作废","已驳回","审核驳回","预约失败","审核不通过","审核未通过","已过期"]
+  }
+}
