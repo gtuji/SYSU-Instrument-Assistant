@@ -262,6 +262,16 @@ class DesktopWorker(unittest.TestCase):
         app.tick()
         app.root.after.assert_not_called()
 
+        # When minimized to tray, tick throttles to 500ms and skips invisible clock/calendar updates
+        app.in_tray = True
+        app.clock.reset_mock()
+        app.update_calendar.reset_mock()
+        app.root.after.reset_mock()
+        app.tick()
+        app.clock.set.assert_not_called()
+        app.update_calendar.assert_not_called()
+        app.root.after.assert_called_once_with(500, app.tick)
+
     def test_worker_error_refreshes_view_and_closes_browser(self):
         with tempfile.TemporaryDirectory() as storage, patch("assistant.gui.PRIVATE", Path(storage)):
             fake_session = Mock()
@@ -307,17 +317,20 @@ class DesktopWorker(unittest.TestCase):
              patch("playwright.sync_api.sync_playwright") as mock_sync:
             mock_sync.return_value.start.return_value = fake_pw
             s = Session(storage)
-            # Automated goto defaults to headless=True with explicit desktop viewport
+            # Automated goto defaults to headless=True with explicit desktop viewport and low-memory flags
             s.goto(HOME)
             self.assertEqual(len(calls), 1)
             self.assertTrue(calls[0]["headless"])
             self.assertEqual(calls[0]["viewport"], {"width": 1280, "height": 900})
             self.assertNotIn("no_viewport", calls[0])
+            self.assertIn("--disable-gpu", calls[0]["args"])
+            self.assertIn("--renderer-process-limit=2", calls[0]["args"])
             # Login switches to visible headless=False with no_viewport=True
             s.login()
             self.assertEqual(len(calls), 2)
             self.assertFalse(calls[1]["headless"])
             self.assertTrue(calls[1]["no_viewport"])
+            self.assertNotIn("--disable-gpu", calls[1]["args"])
             # Mobile login reuses visible headless=False context
             s.mobile_login()
             self.assertEqual(len(calls), 2)

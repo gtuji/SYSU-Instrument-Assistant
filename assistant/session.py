@@ -81,13 +81,29 @@ class Session:
         self.pw = sync_playwright().start()
         for channel in ("msedge", "chrome", None):
             try:
+                args = [
+                    "--disable-save-password-bubble",
+                    "--disable-extensions",
+                    "--disable-background-networking",
+                    "--disable-component-update",
+                    "--disable-sync",
+                    "--no-first-run",
+                    "--mute-audio",
+                ]
+                if headless:
+                    args.extend([
+                        "--disable-gpu",
+                        "--disable-software-rasterizer",
+                        "--disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints",
+                        "--renderer-process-limit=2",
+                    ])
                 opts = dict(
                     channel=channel,
                     headless=headless,
                     locale="zh-CN",
                     timezone_id="Asia/Shanghai",
                     accept_downloads=False,
-                    args=["--disable-save-password-bubble"],
+                    args=args,
                 )
                 if headless:
                     opts["viewport"] = {"width": 1280, "height": 900}
@@ -96,6 +112,11 @@ class Session:
                 self.ctx = self.pw.chromium.launch_persistent_context(
                     str(self.directory / 'browser'), **opts)
                 self._headless = headless
+                if headless:
+                    self.ctx.route(
+                        "**/*",
+                        lambda route: route.abort() if route.request.resource_type in ("image", "media") else route.continue_(),
+                    )
                 self.ctx.set_default_timeout(5500)
                 self.ctx.set_default_navigation_timeout(25000)
                 self.login_tab = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()

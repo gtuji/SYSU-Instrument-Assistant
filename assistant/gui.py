@@ -1,4 +1,5 @@
 import ctypes
+import gc
 import json
 import os
 import queue
@@ -26,6 +27,19 @@ def _enable_hidpi():
                 ctypes.windll.user32.SetProcessDPIAware()
             except Exception:
                 pass
+
+
+def trim_memory():
+    gc.collect()
+    if os.name == "nt":
+        try:
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.SetProcessWorkingSetSize.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
+            k32.SetProcessWorkingSetSize.restype = ctypes.c_bool
+            k32.SetProcessWorkingSetSize(k32.GetCurrentProcess(), ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+        except Exception:
+            pass
 
 
 def save_template(spec):
@@ -65,6 +79,7 @@ class Worker(threading.Thread):
                 session.close()
                 if self.school and hasattr(self.site, "page"):
                     self.site.page = self.site.row = None
+                trim_memory()
 
         try:
             cfg=load_config() if self.school else {}
@@ -79,8 +94,17 @@ class Worker(threading.Thread):
             last=None
             while True:
                 try:
+                    wait_s = 1.5
+                    if last is None:
+                        wait_s = 0.05
+                    elif self.running:
+                        now_ts = self.clock()
+                        pending_dues = [t.due for t in last[0] if not t.paused and t.state not in FINAL]
+                        if pending_dues:
+                            delta = min(pending_dues) - now_ts
+                            wait_s = 0.05 if delta <= 0 else min(1.5, max(0.15, delta))
                     try:
-                        op,arg=self.jobs.get(timeout=.22)
+                        op,arg=self.jobs.get(timeout=wait_s)
                     except queue.Empty:
                         op,arg="",None
                     if op=="quit":
@@ -203,6 +227,7 @@ class Worker(threading.Thread):
                             self.now=max(self.now,min(due))
                             self.running=True
                             self.message="演示时钟已前进"
+                    did=False
                     if self.running:
                         did=self.engine.next()
                         if self.engine.login:
@@ -217,17 +242,18 @@ class Worker(threading.Thread):
                             close_browser()
                     elif self.school and session.is_open and not login_open:
                         close_browser()
-                    tasks=self.q.all()
-                    snap=(tasks,self.q.log(),self.message,self.running)
-                    if snap!=last or op:
-                        if last:
-                            old={j.id:j for j in last[0]}
-                            for j in tasks:
-                                if j.id in old and (j.paused and not old[j.id].paused and j.note!="手动暂停"
-                                        or j.state in ("fee","failed") and old[j.id].state!=j.state):
-                                    self.ui.put(("warn",f"任务 #{j.id}  {j.instrument}\n{j.note or LABELS[j.state]}"))
-                        self.ui.put(("view",snap))
-                        last=snap
+                    if last is None or op or did:
+                        tasks=self.q.all()
+                        snap=(tasks,self.q.log(),self.message,self.running)
+                        if snap!=last or op:
+                            if last:
+                                old={j.id:j for j in last[0]}
+                                for j in tasks:
+                                    if j.id in old and (j.paused and not old[j.id].paused and j.note!="手动暂停"
+                                            or j.state in ("fee","failed") and old[j.id].state!=j.state):
+                                        self.ui.put(("warn",f"任务 #{j.id}  {j.instrument}\n{j.note or LABELS[j.state]}"))
+                            self.ui.put(("view",snap))
+                            last=snap
                 except (Review,NeedsLogin,ValueError) as exc:
                     if not login_open:
                         close_browser()
@@ -694,6 +720,7 @@ class App:
         if self.tray.show(tip=self.tray_tip(),balloon=balloon):
             self.in_tray=True
             self.root.withdraw()
+            trim_memory()
         else:
             self.root.iconify()
 
@@ -707,10 +734,19 @@ class App:
             pass
         self.root.lift()
         self.root.focus_force()
+        if hasattr(self,"clock") and hasattr(self,"worker"):
+            self.clock.set("北京时间   "+fmt(self.worker.clock()))
+        if hasattr(self,"update_calendar"):
+            try:
+                self.update_calendar()
+            except Exception:
+                pass
 
     def tick(self):
-        self.clock.set("北京时间   "+fmt(self.worker.clock()))
-        self.update_calendar()
+        in_tray=getattr(self,"in_tray",False)
+        if not in_tray:
+            self.clock.set("北京时间   "+fmt(self.worker.clock()))
+            self.update_calendar()
         while not self.tray_events.empty():
             ev=self.tray_events.get()
             if ev=="show":
@@ -777,7 +813,7 @@ class App:
                 self.render_logs()
                 if self.in_tray:
                     self.tray.update_tip(self.tray_tip())
-        self.root.after(150,self.tick)
+        self.root.after(500 if getattr(self,"in_tray",False) else 150,self.tick)
 
     def quit_app(self,confirm=True):
         if confirm and not messagebox.askokcancel("退出","退出后所有定时操作都会停止。确认退出吗？"):
